@@ -18,14 +18,7 @@ if ((check)); then
 fi
 mkdir -p "$out"
 
-render() { # render <template> <target>
-  sed -e "s/@SERVER@/$SERVER/g" -e "s/@ORG@/$ORG/g" -e "s/@HOME_ENV@/$HOME_ENV/g" -e "s/@ARGS@/$ARGS/g" \
-    "$KIT/templates/launcher/$1" >"$2"
-}
-render launch.sh.tmpl "$out/launch-$SERVER"
-render launch.cmd.tmpl "$out/launch-$SERVER.cmd"
-render launch.ps1.tmpl "$out/launch.ps1"
-chmod 0755 "$out/launch-$SERVER"
+render_launchers "$out"
 
 if ((check)); then
   for f in "launch-$SERVER" "launch-$SERVER.cmd" launch.ps1; do

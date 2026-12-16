@@ -42,3 +42,19 @@ done
 # HOME_ENV is the variable that overrides the state directory: the same rule
 # as home.EnvHome in the Go module.
 HOME_ENV=$(printf '%s' "$SERVER" | tr 'a-z-' 'A-Z_')_HOME
+
+release_version() { # release_version <release.json>
+  sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1
+}
+
+render() { # render <template> <target>
+  sed -e "s/@SERVER@/$SERVER/g" -e "s/@PLUGIN@/$PLUGIN/g" -e "s/@ORG@/$ORG/g" -e "s/@HOME_ENV@/$HOME_ENV/g" \
+    -e "s/@ARGS@/$ARGS/g" "$KIT/templates/launcher/$1" >"$2"
+}
+
+render_launchers() { # render_launchers <directory>
+  render launch.sh.tmpl "$1/launch-$SERVER"
+  render launch.cmd.tmpl "$1/launch-$SERVER.cmd"
+  render launch.ps1.tmpl "$1/launch.ps1"
+  chmod 0755 "$1/launch-$SERVER"
+}

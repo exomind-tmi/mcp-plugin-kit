@@ -23,7 +23,8 @@
 #            runs no code.
 #   pin      then points the plugin at that release: a follow-up commit on
 #            main that writes plugin/release.json (URLs and SHA-256 of the
-#            published binaries) and the version in plugin.json.
+#            published binaries), the bundle that holds it and the version in
+#            plugin.json.
 #
 # Why the pin is a follow-up commit and not part of the tag: release.json holds
 # the hashes of binaries built from the tagged commit, so that commit cannot
@@ -202,6 +203,7 @@ jobs:
             fi
             cp dist/release.json plugin/release.json
             sed -i "s/\"version\": \"[^\"]*\"/\"version\": \"${TAG#v}\"/" plugin/.claude-plugin/plugin.json
+            bash .mcp-plugin-kit/scripts/bundle.sh
             git diff
             # The checks this commit can break: the plugin package, and the
             # repository's own, if it has any.

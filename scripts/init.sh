@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Scaffolds the plugin directory of a new server in the consuming repository:
 # plugin/.claude-plugin/plugin.json, plugin/.mcp.json and a not-yet-released
-# plugin/release.json, then renders the launchers. Files that exist are left
-# alone. Needs mcp-plugin.env (see lib.sh) and PLUGIN_DESCRIPTION, e.g.
+# plugin/release.json, then renders the launchers and packs the bundle. Files
+# that exist are left alone. Needs mcp-plugin.env (see lib.sh) and PLUGIN_DESCRIPTION, e.g.
 #   PLUGIN_DESCRIPTION='YouGile for Claude' scripts/init.sh
 set -euo pipefail
 # shellcheck source=lib.sh
@@ -30,7 +30,8 @@ put plugin/.claude-plugin/plugin.json <<JSON
   "author": { "name": "Exomind Tmi", "url": "https://github.com/${REPO%%/*}" },
   "homepage": "https://github.com/$REPO",
   "repository": "https://github.com/$REPO",
-  "license": "$license"
+  "license": "$license",
+  "mcpServers": "./$PLUGIN.mcpb"
 }
 JSON
 
@@ -61,3 +62,4 @@ plugin/scripts/launch-$SERVER text eol=lf
 GIT
 
 "$KIT/scripts/render.sh"
+"$KIT/scripts/bundle.sh"

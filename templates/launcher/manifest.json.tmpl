@@ -1,0 +1,19 @@
+{
+  "manifest_version": "0.3",
+  "name": "@PLUGIN@",
+  "version": "@VERSION@",
+  "description": "Starts the @SERVER@ server",
+  "author": { "name": "@ORG@" },
+  "server": {
+    "type": "binary",
+    "entry_point": "scripts/launch-@SERVER@",
+    "mcp_config": {
+      "command": "sh",
+      "args": ["${__dirname}/scripts/launch-@SERVER@"],
+      "platform_overrides": {
+        "win32": { "command": "${__dirname}/scripts/launch-@SERVER@", "args": [] }
+      }
+    }
+  },
+  "compatibility": { "platforms": ["win32", "linux"] }
+}

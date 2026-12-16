@@ -4,8 +4,11 @@
 package tests
 
 import (
+	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -215,6 +218,7 @@ func TestPluginPacksTextOnlyWithTheRenderedLauncher(t *testing.T) {
 	write(t, filepath.Join(root, "plugin/.claude-plugin/plugin.json"), `{"name":"demo","version": "0.0.0"}`, 0o644)
 	write(t, filepath.Join(root, "plugin/.mcp.json"), `{}`, 0o644)
 	write(t, filepath.Join(root, "plugin/release.json"), `{"version":"v1.2.3","assets":{}}`, 0o644)
+	run(t, root, nil, "bundle.sh")
 	out := run(t, root, nil, "plugin.sh")
 	if !strings.Contains(out, "dist/demo-mcp-plugin.zip (v1.2.3)") {
 		t.Fatalf("plugin.sh output: %s", out)
@@ -227,9 +231,128 @@ func TestPluginPacksTextOnlyWithTheRenderedLauncher(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A binary in the plugin is refused.
-	write(t, filepath.Join(root, "plugin/blob"), "\x00\x01\x02", 0o644)
-	if out, err := tryRun(t, root, nil, "plugin.sh"); err == nil || !strings.Contains(out, "text only") {
-		t.Fatalf("a binary file in the plugin was accepted: %v\n%s", err, out)
+	// A dev build pins its own release.json, in the bundle too.
+	dev := filepath.Join(root, "dev.json")
+	write(t, dev, `{"version":"v9.9.9","assets":{}}`, 0o644)
+	run(t, root, []string{"RELEASE_JSON=" + dev}, "plugin.sh")
+	bundle := unzip(t, filepath.Join(root, "dist/marketplace/plugins/demo/demo.mcpb"))
+	if got := read(t, filepath.Join(bundle, "release.json")); !strings.Contains(got, "v9.9.9") {
+		t.Fatalf("the packed bundle pins %s", got)
+	}
+
+	// Bundles unpacked by older versions of Claude Code are left out.
+	write(t, filepath.Join(root, "plugin/.mcpb-cache/x/stale"), "old", 0o644)
+	run(t, root, nil, "plugin.sh")
+	if _, err := os.Stat(filepath.Join(root, "dist/marketplace/plugins/demo/.mcpb-cache")); err == nil {
+		t.Fatal("the plugin ships .mcpb-cache")
+	}
+
+	// A binary in the plugin is refused, also under the name of the bundle.
+	for _, name := range []string{"plugin/blob", "plugin/skills/demo.mcpb"} {
+		blob := filepath.Join(root, name)
+		write(t, blob, "\x00\x01\x02", 0o644)
+		if out, err := tryRun(t, root, nil, "plugin.sh"); err == nil || !strings.Contains(out, "text only") {
+			t.Fatalf("%s was accepted: %v\n%s", name, err, out)
+		}
+		if err := os.Remove(blob); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// unzip extracts an archive without any exec bit, as an SSH host gets it.
+func unzip(t *testing.T, path string) string {
+	t.Helper()
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer zr.Close()
+	dir := t.TempDir()
+	for _, f := range zr.File {
+		rc, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(t, filepath.Join(dir, f.Name), string(b), 0o600)
+	}
+	return dir
+}
+
+func TestBundleStartsTheLauncherWithoutTheExecBit(t *testing.T) {
+	needTools(t, "bash", "sed", "go")
+	root := t.TempDir()
+	write(t, filepath.Join(root, "mcp-plugin.env"), env, 0o644)
+	run(t, root, nil, "init.sh")
+	run(t, root, nil, "bundle.sh", "--check")
+
+	dir := unzip(t, filepath.Join(root, "plugin/demo.mcpb"))
+	type command struct {
+		Command string
+		Args    []string
+	}
+	var m struct {
+		Name    string
+		Version string
+		Server  struct {
+			EntryPoint string `json:"entry_point"`
+			Config     struct {
+				command
+				Overrides map[string]command `json:"platform_overrides"`
+			} `json:"mcp_config"`
+		}
+	}
+	if err := json.Unmarshal([]byte(read(t, filepath.Join(dir, "manifest.json"))), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "demo" || m.Version != "0.0.0" {
+		t.Errorf("manifest name %q, version %q", m.Name, m.Version)
+	}
+	if mcp := read(t, filepath.Join(root, "plugin/.mcp.json")); !strings.Contains(mcp, `"demo": {`) {
+		t.Errorf("the bundle does not replace the server of .mcp.json: %s", mcp)
+	}
+	if _, err := os.Stat(filepath.Join(dir, m.Server.EntryPoint)); err != nil {
+		t.Error(err)
+	}
+	win := strings.Replace(m.Server.Config.Overrides["win32"].Command, "${__dirname}", dir, 1)
+	if _, err := os.Stat(win + ".cmd"); err != nil || len(m.Server.Config.Overrides["win32"].Args) > 0 {
+		t.Errorf("win32 command %q: %v", win, err)
+	}
+
+	var args []string
+	for _, a := range m.Server.Config.Args {
+		args = append(args, strings.Replace(a, "${__dirname}", dir, 1))
+	}
+	cmd := exec.Command(m.Server.Config.Command, args...)
+	cmd.Env = append(os.Environ(), "DEMO_MCP_HOME="+t.TempDir())
+	out, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "release.json (v0.0.0) has no linux-amd64 build") {
+		t.Errorf("launch from the bundle: %v\n%s", err, out)
+	}
+}
+
+func TestBundleCheckDetectsStaleFiles(t *testing.T) {
+	needTools(t, "bash", "sed", "go")
+	root := t.TempDir()
+	write(t, filepath.Join(root, "mcp-plugin.env"), env, 0o644)
+	run(t, root, nil, "init.sh")
+
+	release := filepath.Join(root, "plugin/release.json")
+	write(t, release, `{"version":"v1.2.3","assets":{}}`, 0o644)
+	if out, err := tryRun(t, root, nil, "bundle.sh", "--check"); err == nil || !strings.Contains(out, "stale") {
+		t.Fatalf("bundle --check passed on a bundle of another release: %v\n%s", err, out)
+	}
+	run(t, root, nil, "bundle.sh")
+	run(t, root, nil, "bundle.sh", "--check")
+
+	manifest := filepath.Join(root, "plugin/.claude-plugin/plugin.json")
+	write(t, manifest, `{"name":"demo","version":"1.2.3"}`, 0o644)
+	if out, err := tryRun(t, root, nil, "bundle.sh", "--check"); err == nil || !strings.Contains(out, "lacks") {
+		t.Fatalf("bundle --check passed on a manifest without the bundle: %v\n%s", err, out)
 	}
 }
