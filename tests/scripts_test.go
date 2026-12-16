@@ -292,6 +292,12 @@ func TestBundleStartsTheLauncherWithoutTheExecBit(t *testing.T) {
 	run(t, root, nil, "bundle.sh", "--check")
 
 	dir := unzip(t, filepath.Join(root, "plugin/demo.mcpb"))
+	// sed in Git Bash drops CR: a file with CR would give other bytes on Windows.
+	for _, f := range []string{"manifest.json", "release.json", "scripts/launch-demo-mcp", "scripts/launch-demo-mcp.cmd", "scripts/launch.ps1"} {
+		if strings.Contains(read(t, filepath.Join(dir, f)), "\r") {
+			t.Errorf("%s in the bundle has CR line endings", f)
+		}
+	}
 	type command struct {
 		Command string
 		Args    []string

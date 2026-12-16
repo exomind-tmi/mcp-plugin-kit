@@ -47,9 +47,10 @@ release_version() { # release_version <release.json>
   sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n 1
 }
 
-render() { # render <template> <target>
+# render <template> <target>: LF on every OS, as sed in Git Bash drops CR anyway.
+render() {
   sed -e "s/@SERVER@/$SERVER/g" -e "s/@PLUGIN@/$PLUGIN/g" -e "s/@ORG@/$ORG/g" -e "s/@HOME_ENV@/$HOME_ENV/g" \
-    -e "s/@ARGS@/$ARGS/g" "$KIT/templates/launcher/$1" >"$2"
+    -e "s/@ARGS@/$ARGS/g" "$KIT/templates/launcher/$1" | tr -d '\r' >"$2"
 }
 
 render_launchers() { # render_launchers <directory>
